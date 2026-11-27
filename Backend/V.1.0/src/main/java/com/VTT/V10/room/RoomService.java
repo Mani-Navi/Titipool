@@ -1052,4 +1052,13 @@ public class RoomService {
                 .templateId(room.getTemplate() != null ? room.getTemplate().getId() : null)
                 .build();
     }
+
+    private void requireVerifiedPhone(User user) {
+        if (user == null || !user.isPhoneVerified() || user.getPhoneNumber() == null || user.getPhoneNumber().isBlank()) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "PHONE_VERIFICATION_REQUIRED: برای ساخت یا ورود به اتاق بازی، ابتدا باید شماره موبایل خود را تایید کنید"
+            );
+        }
+    }
 }

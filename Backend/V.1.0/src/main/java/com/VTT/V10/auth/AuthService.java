@@ -27,8 +27,8 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 
 /**
- * Authentication service handling credentials validation, real email domain verification,
- * fast ~120ms Google OAuth verification, and JWT token rotation.
+ * Authentication service handling Email/Password credentials, fast Google OAuth verification,
+ * real email domain validation, token version revocation, and JWT refresh rotation.
  */
 @Slf4j
 @Service
@@ -66,17 +66,26 @@ public class AuthService {
             .connectTimeout(Duration.ofSeconds(4))
             .build();
 
+    /**
+     * Returns true only when the user has a real BCrypt password hash (not an OAuth/passwordless sentinel).
+     */
     public static boolean hasUsablePassword(User user) {
         if (user == null || user.getPassword() == null) return false;
         String hash = user.getPassword();
         return hash.startsWith("$2a$") || hash.startsWith("$2b$") || hash.startsWith("$2y$");
     }
 
+    /**
+     * Validates that the email belongs to a real domain and blocks reserved/test/disposable domains.
+     */
     public static void validateRealEmail(String email) {
         if (email == null || email.isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "ایمیل الزامی است");
         }
         String clean = email.trim().toLowerCase();
+        if (PhoneNumberUtils.isInternalPhoneEmail(clean)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "فرمت ایمیل نامعتبر است");
+        }
         if (!STRICT_EMAIL_PATTERN.matcher(clean).matches()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "فرمت ایمیل نامعتبر است");
         }
@@ -124,6 +133,7 @@ public class AuthService {
                 .email(email)
                 .password(passwordEncoder.encode(request.getPassword()))
                 .isEmailVerified(false)
+                .isPhoneVerified(false)
                 .isPremium(false)
                 .build();
 
@@ -136,7 +146,7 @@ public class AuthService {
                 .token(token)
                 .userId(user.getId())
                 .username(user.getUsername())
-                .email(user.getEmail())
+                .email(userDto.getEmail())
                 .user(userDto)
                 .build();
     }
@@ -144,6 +154,9 @@ public class AuthService {
     @Transactional(readOnly = true)
     public AuthResponse login(LoginRequest request) {
         String email = request.getEmail().trim().toLowerCase();
+        if (PhoneNumberUtils.isInternalPhoneEmail(email)) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "ایمیل یا رمز عبور اشتباه است");
+        }
 
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "ایمیل یا رمز عبور اشتباه است"));
@@ -151,7 +164,7 @@ public class AuthService {
         if (!hasUsablePassword(user)) {
             throw new ResponseStatusException(
                     HttpStatus.UNAUTHORIZED,
-                    "این حساب با گوگل ساخته شده و هنوز رمز عبوری ندارد. لطفاً با گوگل وارد شوید و در پروفایل رمز عبور تعیین کنید."
+                    "این حساب بدون رمز عبور ساخته شده است. لطفاً با گوگل یا شماره موبایل وارد شوید و در پروفایل رمز عبور تعیین کنید."
             );
         }
 
@@ -166,7 +179,7 @@ public class AuthService {
                 .token(token)
                 .userId(user.getId())
                 .username(user.getUsername())
-                .email(user.getEmail())
+                .email(userDto.getEmail())
                 .user(userDto)
                 .build();
     }
@@ -185,6 +198,15 @@ public class AuthService {
         User user = userRepository.findByEmail(email.trim().toLowerCase())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "کاربر یافت نشد"));
 
+        // بررسی ابطال سراسری نشست پس از تغییر یا بازیابی رمز عبور
+        Integer tokenVer = jwtService.extractTokenVersion(refreshToken);
+        if (tokenVer != null && tokenVer != user.getTokenVersion()) {
+            throw new ResponseStatusException(
+                    HttpStatus.UNAUTHORIZED,
+                    "رمز عبور این حساب اخیراً تغییر یافته است. لطفاً مجدداً وارد شوید"
+            );
+        }
+
         String newAccessToken = jwtService.generateToken(user);
         UserDto userDto = buildUserDto(user);
 
@@ -192,7 +214,7 @@ public class AuthService {
                 .token(newAccessToken)
                 .userId(user.getId())
                 .username(user.getUsername())
-                .email(user.getEmail())
+                .email(userDto.getEmail())
                 .user(userDto)
                 .build();
     }
@@ -200,6 +222,13 @@ public class AuthService {
     public String createRefreshTokenForEmail(String email) {
         if (email == null || email.isBlank()) return "";
         return userRepository.findByEmail(email.trim().toLowerCase())
+                .map(jwtService::generateRefreshToken)
+                .orElse("");
+    }
+
+    public String createRefreshTokenForUserId(UUID userId) {
+        if (userId == null) return "";
+        return userRepository.findById(userId)
                 .map(jwtService::generateRefreshToken)
                 .orElse("");
     }
@@ -270,6 +299,7 @@ public class AuthService {
                     .avatarUrl(googleUser.picture())
                     .googleId(googleUser.sub())
                     .isEmailVerified(true)
+                    .isPhoneVerified(false)
                     .isPremium(false)
                     .password(OAUTH_NO_PASSWORD_MARKER)
                     .build();
@@ -285,15 +315,11 @@ public class AuthService {
                 .token(token)
                 .userId(user.getId())
                 .username(user.getUsername())
-                .email(user.getEmail())
+                .email(userDto.getEmail())
                 .user(userDto)
                 .build();
     }
 
-    /**
-     * Direct, non-blocking ~120ms verification via Google's oauth2 tokeninfo endpoint,
-     * avoiding the 20s www.googleapis.com socket timeout on restricted networks.
-     */
     private VerifiedGoogleUser verifyGoogleTokenFast(String idTokenString) {
         try {
             HttpRequest tokenInfoReq = HttpRequest.newBuilder()
@@ -349,13 +375,4 @@ public class AuthService {
                 .createdAt(user.getCreatedAt())
                 .build();
     }
-
-    public String createRefreshTokenForUserId(UUID userId) {
-        if (userId == null) return "";
-        return userRepository.findById(userId)
-                .map(jwtService::generateRefreshToken)
-                .orElse("");
-    }
-
-
 }
