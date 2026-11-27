@@ -13,6 +13,8 @@ const RegisterPage = lazy(() =>
 const DashboardPage = lazy(() =>
     import("../pages/dashboard/DashboardPage.jsx").then((m) => ({ default: m.DashboardPage || m.default }))
 );
+const ForgotPasswordPage = lazy(() => import("../pages/auth/ForgotPasswordPage.jsx"));
+const ResetPasswordPage = lazy(() => import("../pages/auth/ResetPasswordPage.jsx"));
 
 const PrivacyPolicyPage = lazy(() => import("../pages/legal/PrivacyPolicyPage.jsx"));
 const TermsOfServicePage = lazy(() => import("../pages/legal/TermsOfServicePage.jsx"));
@@ -57,6 +59,24 @@ export const router = createBrowserRouter([
         element: (
             <Suspense fallback={<LoadingFallback />}>
                 <RegisterPage />
+            </Suspense>
+        ),
+    },
+    {
+        path: "/forgot-password",
+        errorElement: <RouteErrorBoundary />,
+        element: (
+            <Suspense fallback={<LoadingFallback />}>
+                <ForgotPasswordPage />
+            </Suspense>
+        ),
+    },
+    {
+        path: "/reset-password",
+        errorElement: <RouteErrorBoundary />,
+        element: (
+            <Suspense fallback={<LoadingFallback />}>
+                <ResetPasswordPage />
             </Suspense>
         ),
     },

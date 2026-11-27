@@ -16,6 +16,36 @@ export const authApi = {
     return res.data;
   },
 
+  sendPhoneOtp: async (phoneNumber) => {
+    const res = await api.post("/auth/phone/send-otp", { phoneNumber });
+    return res.data;
+  },
+
+  verifyPhoneOtp: async (phoneNumber, code) => {
+    const res = await api.post("/auth/phone/verify-otp", { phoneNumber, code });
+    return res.data;
+  },
+
+  completePhoneRegister: async (registrationTicket, username) => {
+    const res = await api.post("/auth/phone/complete-register", { registrationTicket, username });
+    return res.data;
+  },
+
+  forgotPassword: async (identifier) => {
+    const res = await api.post("/auth/password/forgot", { identifier });
+    return res.data;
+  },
+
+  validateResetToken: async (token) => {
+    const res = await api.get("/auth/password/validate-token", { params: { token } });
+    return res.data;
+  },
+
+  resetPassword: async (token, newPassword) => {
+    const res = await api.post("/auth/password/reset", { token, newPassword });
+    return res.data;
+  },
+
   refreshToken: async () => {
     const res = await api.post("/auth/refresh");
     return res.data;

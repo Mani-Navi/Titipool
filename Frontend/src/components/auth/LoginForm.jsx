@@ -1,10 +1,12 @@
 import React, { useState, useEffect, useRef } from "react";
+import { Link } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { LogIn, Eye, EyeOff, AlertCircle } from "lucide-react";
+import { LogIn, Eye, EyeOff, AlertCircle, Smartphone, Mail } from "lucide-react";
 import { Button } from "../ui/Button.jsx";
 import { Input } from "../ui/Input.jsx";
+import { PhoneAuthForm } from "./PhoneAuthForm.jsx";
 import { useAuth } from "../../hooks/useAuth";
 import { ENV } from "../../config/validateEnv";
 
@@ -15,6 +17,7 @@ const loginSchema = z.object({
 
 export const LoginForm = ({ onSuccess }) => {
     const { login, loginWithGoogle } = useAuth();
+    const [authMethod, setAuthMethod] = useState("phone"); // "phone" | "email"
     const [serverError, setServerError] = useState("");
     const [showPassword, setShowPassword] = useState(false);
     const googleButtonRef = useRef(null);
@@ -33,9 +36,7 @@ export const LoginForm = ({ onSuccess }) => {
     });
 
     useEffect(() => {
-        if (!ENV.GOOGLE_CLIENT_ID) {
-            return;
-        }
+        if (!ENV.GOOGLE_CLIENT_ID) return;
 
         window.__vttGoogleCallback = async (response) => {
             try {
@@ -43,11 +44,11 @@ export const LoginForm = ({ onSuccess }) => {
                 await loginWithGoogle(response.credential);
                 onSuccessRef.current?.();
             } catch (err) {
-                const errorMsg =
+                setServerError(
                     err.response?.data?.error ||
                     err.response?.data?.message ||
-                    "خطا در ورود با حساب گوگل.";
-                setServerError(errorMsg);
+                    "خطا در ورود با حساب گوگل."
+                );
             }
         };
 
@@ -118,78 +119,120 @@ export const LoginForm = ({ onSuccess }) => {
 
     return (
         <div className="space-y-4 text-right w-full" dir="rtl">
+            {/* روش ۱: ورود با گوگل */}
             <div className="flex justify-center w-full min-h-[44px] overflow-hidden transition-all duration-200">
                 <div ref={googleButtonRef} className="w-full flex justify-center max-w-[340px]" />
             </div>
 
-            <div className="relative flex items-center justify-center my-3">
+            <div className="relative flex items-center justify-center my-2">
                 <div className="h-px bg-gradient-to-r from-transparent via-zinc-800 to-transparent w-full" />
-                <span className="bg-zinc-950 px-3.5 text-[11px] text-zinc-500 font-medium shrink-0">
-                    یا ورود با ایمیل
+                <span className="bg-zinc-950 px-3 text-[11px] text-zinc-500 font-medium shrink-0">
+                    یا انتخاب روش ورود
                 </span>
                 <div className="h-px bg-gradient-to-r from-transparent via-zinc-800 to-transparent w-full" />
             </div>
 
-            <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
-                <Input
-                    label="ایمیل حساب کاربری"
-                    type="email"
-                    dir="ltr"
-                    autoComplete="username"
-                    placeholder="name@gmail.com"
-                    error={errors.email?.message}
-                    disabled={isSubmitting}
-                    className="h-11 sm:h-10 text-sm transition-colors duration-150 text-left font-mono"
-                    {...register("email")}
-                />
-
-                <div className="relative">
-                    <Input
-                        label="رمز عبور"
-                        type={showPassword ? "text" : "password"}
-                        dir="ltr"
-                        autoComplete="current-password"
-                        placeholder="••••••••"
-                        error={errors.password?.message}
-                        disabled={isSubmitting}
-                        className="h-11 sm:h-10 text-sm pl-11 transition-colors duration-150 text-left font-mono"
-                        {...register("password")}
-                    />
-                    <button
-                        type="button"
-                        onClick={() => setShowPassword(!showPassword)}
-                        className="absolute left-2.5 top-[39px] sm:top-[38px] -translate-y-1/2 text-zinc-400 hover:text-zinc-200 active:text-amber-400 p-2 cursor-pointer rounded-lg active:scale-90 transition-all duration-150 flex items-center justify-center focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-500"
-                        tabIndex={-1}
-                        aria-label="تغییر وضعیت نمایش رمز"
-                    >
-                        {showPassword ? (
-                            <EyeOff className="w-4 h-4 transition-transform duration-200" />
-                        ) : (
-                            <Eye className="w-4 h-4 transition-transform duration-200" />
-                        )}
-                    </button>
-                </div>
-
-                {serverError && (
-                    <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-400 text-xs font-semibold flex items-center gap-2 animate-shake-subtle">
-                        <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
-                        <span>{serverError}</span>
-                    </div>
-                )}
-
-                <Button
-                    type="submit"
-                    variant="amber"
-                    className="w-full mt-2 font-bold shadow-md shadow-amber-500/10 hover:shadow-lg hover:shadow-amber-500/20 active:scale-[0.98] transition-all duration-150 h-11 sm:h-11 text-xs sm:text-sm flex items-center justify-center"
-                    isLoading={isSubmitting}
-                    aria-busy={isSubmitting}
+            {/* سوییچر بین روش ۲ (شماره موبایل) و روش ۳ (ایمیل و رمز عبور) */}
+            <div className="grid grid-cols-2 gap-1.5 bg-zinc-900/90 p-1 rounded-xl border border-zinc-800">
+                <button
+                    type="button"
+                    onClick={() => {
+                        setAuthMethod("phone");
+                        setServerError("");
+                    }}
+                    className={`flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                        authMethod === "phone"
+                            ? "bg-amber-500 text-zinc-950 shadow-sm"
+                            : "text-zinc-400 hover:text-zinc-200"
+                    }`}
                 >
-                    {!isSubmitting && (
-                        <LogIn className="w-4 h-4 ml-2 transition-transform duration-200 group-hover:translate-x-0.5" />
+                    <Smartphone className="w-3.5 h-3.5" />
+                    <span>شماره موبایل</span>
+                </button>
+                <button
+                    type="button"
+                    onClick={() => {
+                        setAuthMethod("email");
+                        setServerError("");
+                    }}
+                    className={`flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                        authMethod === "email"
+                            ? "bg-amber-500 text-zinc-950 shadow-sm"
+                            : "text-zinc-400 hover:text-zinc-200"
+                    }`}
+                >
+                    <Mail className="w-3.5 h-3.5" />
+                    <span>ایمیل و رمز عبور</span>
+                </button>
+            </div>
+
+            {authMethod === "phone" ? (
+                <PhoneAuthForm onSuccess={() => onSuccessRef.current?.()} />
+            ) : (
+                <form onSubmit={handleSubmit(onSubmit)} className="space-y-3.5" noValidate>
+                    <Input
+                        label="ایمیل حساب کاربری"
+                        type="email"
+                        dir="ltr"
+                        autoComplete="username"
+                        placeholder="name@gmail.com"
+                        error={errors.email?.message}
+                        disabled={isSubmitting}
+                        className="h-11 sm:h-10 text-sm transition-colors duration-150 text-left font-mono"
+                        {...register("email")}
+                    />
+
+                    <div className="relative">
+                        <Input
+                            label="رمز عبور"
+                            type={showPassword ? "text" : "password"}
+                            dir="ltr"
+                            autoComplete="current-password"
+                            placeholder="••••••••"
+                            error={errors.password?.message}
+                            disabled={isSubmitting}
+                            className="h-11 sm:h-10 text-sm pl-11 transition-colors duration-150 text-left font-mono"
+                            {...register("password")}
+                        />
+                        <button
+                            type="button"
+                            onClick={() => setShowPassword(!showPassword)}
+                            className="absolute left-2.5 top-[39px] sm:top-[38px] -translate-y-1/2 text-zinc-400 hover:text-zinc-200 active:text-amber-400 p-2 cursor-pointer rounded-lg active:scale-90 transition-all duration-150 flex items-center justify-center focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-amber-500"
+                            tabIndex={-1}
+                            aria-label="تغییر وضعیت نمایش رمز"
+                        >
+                            {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                    </div>
+
+                    <div className="flex justify-end">
+                        <Link
+                            to="/forgot-password"
+                            className="text-[11px] text-amber-400 hover:text-amber-300 hover:underline font-semibold"
+                        >
+                            رمز عبور خود را فراموش کرده‌اید؟
+                        </Link>
+                    </div>
+
+                    {serverError && (
+                        <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-400 text-xs font-semibold flex items-center gap-2 animate-shake-subtle">
+                            <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
+                            <span>{serverError}</span>
+                        </div>
                     )}
-                    <span>{isSubmitting ? "در حال ورود..." : "ورود به حساب کاربری"}</span>
-                </Button>
-            </form>
+
+                    <Button
+                        type="submit"
+                        variant="amber"
+                        className="w-full mt-1 font-bold shadow-md shadow-amber-500/10 hover:shadow-lg hover:shadow-amber-500/20 active:scale-[0.98] transition-all duration-150 h-11 text-xs sm:text-sm flex items-center justify-center"
+                        isLoading={isSubmitting}
+                        aria-busy={isSubmitting}
+                    >
+                        {!isSubmitting && <LogIn className="w-4 h-4 ml-2" />}
+                        <span>{isSubmitting ? "در حال ورود..." : "ورود به حساب کاربری"}</span>
+                    </Button>
+                </form>
+            )}
         </div>
     );
 };
