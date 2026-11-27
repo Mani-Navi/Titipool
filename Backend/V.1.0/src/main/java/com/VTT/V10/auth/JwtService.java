@@ -18,11 +18,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.Date;
 import java.util.function.Function;
 
-/**
- * High-speed stateless JWT generation and single-pass parsing service.
- * Pre-builds and caches the immutable {@link JwtParser} instance to eliminate per-request builder allocation
- * and performs single-pass cryptographic verification.
- */
 @Slf4j
 @Service
 public class JwtService {
@@ -55,7 +50,6 @@ public class JwtService {
                 resolvedKey = Keys.hmacShaKeyFor(keyBytes);
             }
         } catch (Exception ignored) {
-            // Not base64 encoded, fallback to UTF-8 bytes
         }
 
         if (resolvedKey == null) {
@@ -71,18 +65,49 @@ public class JwtService {
                 .build();
     }
 
-    /**
-     * Issues signed access JWT containing standard audience, issuer, and claim properties.
-     */
     public String generateToken(User user) {
         return buildToken(user, jwtExpirationMs, "ACCESS");
     }
 
-    /**
-     * Issues signed long-lived refresh JWT for seamless token rotation.
-     */
     public String generateRefreshToken(User user) {
         return buildToken(user, refreshExpirationMs, "REFRESH");
+    }
+
+    /**
+     * Generates a short-lived signed stateless ticket for multi-step security flows
+     * (e.g. PHONE_REGISTRATION or PHONE_CHANGE_AUTHORIZED).
+     */
+    public String generatePurposeTicket(String subject, String purpose, long expirationMs) {
+        long now = System.currentTimeMillis();
+        return Jwts.builder()
+                .issuer(ISSUER)
+                .audience().add(AUDIENCE).and()
+                .subject(subject)
+                .claim("type", "TICKET")
+                .claim("purpose", purpose)
+                .issuedAt(new Date(now))
+                .notBefore(new Date(now - 1000))
+                .expiration(new Date(now + expirationMs))
+                .signWith(cachedSignInKey, Jwts.SIG.HS256)
+                .compact();
+    }
+
+    /**
+     * Validates a purpose-bound ticket and extracts its subject if valid.
+     */
+    public String validatePurposeTicket(String ticket, String expectedPurpose) {
+        if (ticket == null || ticket.isBlank()) return null;
+        try {
+            Claims claims = cachedJwtParser.parseSignedClaims(ticket).getPayload();
+            String type = claims.get("type", String.class);
+            String purpose = claims.get("purpose", String.class);
+            if (!"TICKET".equals(type) || !expectedPurpose.equals(purpose)) {
+                return null;
+            }
+            return claims.getSubject();
+        } catch (JwtException | IllegalArgumentException e) {
+            return null;
+        }
     }
 
     private String buildToken(User user, long expirationMs, String tokenType) {
@@ -95,8 +120,10 @@ public class JwtService {
                 .subject(user.getEmail())
                 .claim("userId", userIdStr)
                 .claim("username", user.getUsername())
-                .claim("email", user.getEmail())
+                .claim("email", PhoneNumberUtils.isInternalPhoneEmail(user.getEmail()) ? "" : user.getEmail())
+                .claim("phone", user.getPhoneNumber() != null ? user.getPhoneNumber() : "")
                 .claim("avatarUrl", user.getAvatarUrl() != null ? user.getAvatarUrl() : "")
+                .claim("tv", user.getTokenVersion())
                 .claim("type", tokenType)
                 .issuedAt(new Date(now))
                 .notBefore(new Date(now - 1000))
@@ -109,19 +136,16 @@ public class JwtService {
         return refreshExpirationMs / 1000L;
     }
 
-    /**
-     * Validates signature, expiration, issuer, and audience in a single pass and returns the subject email.
-     * Eliminates redundant 4x HMAC-SHA256 recalculations on every HTTP/WebSocket request.
-     *
-     * @param token raw JWT string
-     * @return authenticated user email if valid, or {@code null} if invalid/expired
-     */
     public String validateAndExtractEmail(String token) {
         if (token == null || token.isBlank()) {
             return null;
         }
         try {
             Claims claims = cachedJwtParser.parseSignedClaims(token).getPayload();
+            String type = claims.get("type", String.class);
+            if ("TICKET".equals(type)) {
+                return null; // Purpose tickets cannot be used as API session tokens
+            }
             String email = claims.getSubject();
             return (email != null && !email.isBlank()) ? email : null;
         } catch (ExpiredJwtException e) {
@@ -137,12 +161,21 @@ public class JwtService {
         }
     }
 
+    public Integer extractTokenVersion(String token) {
+        try {
+            Claims claims = cachedJwtParser.parseSignedClaims(token).getPayload();
+            return claims.get("tv", Integer.class);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     public String extractEmail(String token) {
         return validateAndExtractEmail(token);
     }
 
     public <T> T extractClaim(String token, Function<Claims, T> claimsResolver) {
-        final Claims claims = extractAllClaims(token);
+        final Claims claims = cachedJwtParser.parseSignedClaims(token).getPayload();
         return claimsResolver.apply(claims);
     }
 
@@ -153,9 +186,5 @@ public class JwtService {
 
     public boolean validateToken(String token) {
         return validateAndExtractEmail(token) != null;
-    }
-
-    private Claims extractAllClaims(String token) {
-        return cachedJwtParser.parseSignedClaims(token).getPayload();
     }
 }

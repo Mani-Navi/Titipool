@@ -332,13 +332,16 @@ public class AuthService {
 
     private UserDto buildUserDto(User user) {
         long rooms = roomMemberRepository.countByUserId(user.getId());
+        String publicEmail = PhoneNumberUtils.isInternalPhoneEmail(user.getEmail()) ? null : user.getEmail();
 
         return UserDto.builder()
                 .id(user.getId())
                 .username(user.getUsername())
-                .email(user.getEmail())
+                .email(publicEmail)
+                .phoneNumber(user.getPhoneNumber())
                 .avatarUrl(user.getAvatarUrl())
                 .isEmailVerified(user.isEmailVerified())
+                .isPhoneVerified(user.isPhoneVerified())
                 .isPremium(user.isPremium())
                 .hasPassword(hasUsablePassword(user))
                 .hasGoogle(user.getGoogleId() != null && !user.getGoogleId().isBlank())
@@ -346,4 +349,13 @@ public class AuthService {
                 .createdAt(user.getCreatedAt())
                 .build();
     }
+
+    public String createRefreshTokenForUserId(UUID userId) {
+        if (userId == null) return "";
+        return userRepository.findById(userId)
+                .map(jwtService::generateRefreshToken)
+                .orElse("");
+    }
+
+
 }
