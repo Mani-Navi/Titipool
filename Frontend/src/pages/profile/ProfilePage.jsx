@@ -7,6 +7,7 @@ import { useAuthStore } from "../../stores/auth.store";
 import { userApi } from "../../api/user.api";
 import { usePageTitle } from "../../hooks/usePageTitle";
 import { RpgAvatar, AVATAR_LIST } from "../../components/profile/RpgAvatar";
+import { PhoneManagementSection } from "../../components/profile/PhoneManagementSection";
 import { Button } from "../../components/ui/Button";
 import { Input } from "../../components/ui/Input";
 import {
@@ -332,11 +333,11 @@ export const ProfilePage = () => {
                             </div>
 
                             <div className="bg-zinc-900/60 border border-zinc-800/70 rounded-xl sm:rounded-2xl p-2.5 sm:p-3 flex flex-col items-center transition-all hover:border-zinc-700">
-                                <CheckCircle2 className={`w-4 h-4 mb-1 ${isVerified ? "text-emerald-400" : "text-amber-400"}`} />
+                                <CheckCircle2 className={`w-4 h-4 mb-1 ${user?.isPhoneVerified ? "text-emerald-400" : "text-amber-400"}`} />
                                 <span className="text-xs sm:text-sm font-black text-zinc-100">
-                                    {isVerified ? "تایید شده" : "تایید نشده"}
+                                    {user?.isPhoneVerified ? "تایید شده" : "تایید نشده"}
                                 </span>
-                                <span className="text-[10px] sm:text-[11px] text-zinc-400">ایمیل</span>
+                                <span className="text-[10px] sm:text-[11px] text-zinc-400">موبایل</span>
                             </div>
                         </div>
                     </div>
@@ -408,7 +409,7 @@ export const ProfilePage = () => {
                                 }`}
                             >
                                 <Mail className="w-3.5 h-3.5" />
-                                <span>تنظیمات ایمیل</span>
+                                <span>موبایل و ایمیل</span>
                             </button>
                         </div>
 
@@ -648,92 +649,7 @@ export const ProfilePage = () => {
 
                         {activeTab === "email" && (
                             <div className="space-y-5 max-w-md animate-fade-in-up">
-                                <div className="p-4 sm:p-5 rounded-2xl bg-zinc-900/80 border border-zinc-800 space-y-4">
-                                    <div className="flex items-center justify-between gap-2">
-                                        <div className="min-w-0">
-                                            <span className="text-[11px] text-zinc-400">ایمیل حساب کاربری:</span>
-                                            <div dir="ltr" className="text-xs sm:text-sm font-bold text-zinc-200 mt-0.5 truncate font-mono text-left">
-                                                {user?.email}
-                                            </div>
-                                        </div>
-
-                                        {isVerified ? (
-                                            <span className="flex items-center gap-1 text-[11px] sm:text-xs font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 px-3 py-1 rounded-full shadow-sm shrink-0">
-                                                <CheckCircle2 className="w-3.5 h-3.5" />
-                                                <span>تایید شده</span>
-                                            </span>
-                                        ) : (
-                                            <span className="text-[11px] sm:text-xs font-bold text-amber-400 bg-amber-500/10 border border-amber-500/30 px-3 py-1 rounded-full shrink-0">
-                                                تایید نشده
-                                            </span>
-                                        )}
-                                    </div>
-
-                                    {isVerified ? (
-                                        <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-medium flex items-center gap-2">
-                                            <ShieldCheck className="w-4 h-4 shrink-0" />
-                                            <span>ایمیل شما تایید هویت شده و فعال است.</span>
-                                        </div>
-                                    ) : (
-                                        <div className="pt-3 border-t border-zinc-800 space-y-3">
-                                            {!codeSent ? (
-                                                <Button
-                                                    type="button"
-                                                    variant="secondary"
-                                                    size="sm"
-                                                    onClick={handleSendCode}
-                                                    isLoading={isSendingCode}
-                                                    className="w-full text-xs font-bold h-10 active:scale-[0.98] transition-transform"
-                                                >
-                                                    <Send className="w-3.5 h-3.5 ml-1.5" />
-                                                    <span>ارسال کد ۶ رقمی به ایمیل</span>
-                                                </Button>
-                                            ) : (
-                                                <form onSubmit={handleVerifyCode} autoComplete="off" className="space-y-2.5">
-                                                    <div className="flex items-center gap-2">
-                                                        <input
-                                                            type="text"
-                                                            dir="ltr"
-                                                            inputMode="numeric"
-                                                            autoComplete="one-time-code"
-                                                            maxLength={6}
-                                                            value={verificationCode}
-                                                            onChange={(e) => setVerificationCode(e.target.value.replace(/\D/g, ""))}
-                                                            placeholder="کد ۶ رقمی"
-                                                            className="flex-1 min-w-0 h-10 bg-zinc-950 border border-zinc-700 rounded-xl px-3 text-center text-sm font-mono tracking-widest text-zinc-100 focus:border-amber-400 focus:outline-none"
-                                                        />
-                                                        <Button
-                                                            type="submit"
-                                                            variant="amber"
-                                                            size="sm"
-                                                            isLoading={isVerifyingCode}
-                                                            className="text-xs font-bold shrink-0 h-10 px-3.5 active:scale-[0.98]"
-                                                        >
-                                                            تایید کد
-                                                        </Button>
-                                                    </div>
-
-                                                    <div className="flex items-center justify-between text-[11px] text-zinc-400 px-1">
-                                                        {timer > 0 ? (
-                                                            <span className="flex items-center gap-1 text-amber-400 font-mono">
-                                                                <Timer className="w-3.5 h-3.5" /> {timer} ثانیه تا ارسال مجدد
-                                                            </span>
-                                                        ) : (
-                                                            <button
-                                                                type="button"
-                                                                onClick={handleSendCode}
-                                                                disabled={isSendingCode}
-                                                                className="text-amber-400 hover:underline cursor-pointer font-bold"
-                                                            >
-                                                                ارسال مجدد کد تایید
-                                                            </button>
-                                                        )}
-                                                    </div>
-                                                </form>
-                                            )}
-                                        </div>
-                                    )}
-                                </div>
+                                <PhoneManagementSection onFeedback={showFeedback} />
 
                                 <form
                                     onSubmit={handleEmailSubmit(onSubmitEmail)}
