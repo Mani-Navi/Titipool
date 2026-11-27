@@ -1,7 +1,7 @@
 import React, { useState, useEffect, memo } from "react";
 import { Smartphone, CheckCircle2, ShieldCheck, Timer, Send, RefreshCw, AlertCircle } from "lucide-react";
-import { userApi } from "../../api/user.api";
-import { useAuthStore } from "../../stores/auth.store";
+import { userApi } from "../../api/user.api.js";
+import { useAuthStore } from "../../stores/auth.store.js";
 import { Button } from "../ui/Button.jsx";
 import { Input } from "../ui/Input.jsx";
 

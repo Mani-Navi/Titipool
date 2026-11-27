@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { Link, useSearchParams, useNavigate } from "react-router-dom";
 import { ShieldCheck, AlertCircle, CheckCircle2, Eye, EyeOff, Check, X } from "lucide-react";
-import { authApi } from "../../api/auth.api";
-import { usePageTitle } from "../../hooks/usePageTitle";
+import { authApi } from "../../api/auth.api.js";
+import { usePageTitle } from "../../hooks/usePageTitle.js";
 import { Button } from "../../components/ui/Button.jsx";
 import { Input } from "../../components/ui/Input.jsx";
 import { Footer } from "../../components/layout/Footer.jsx";
