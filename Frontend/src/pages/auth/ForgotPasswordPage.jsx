@@ -1,8 +1,8 @@
 import React, { useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, KeyRound, CheckCircle2, AlertCircle, Send } from "lucide-react";
-import { authApi } from "../../api/auth.api";
-import { usePageTitle } from "../../hooks/usePageTitle";
+import { authApi } from "../../api/auth.api.js";
+import { usePageTitle } from "../../hooks/usePageTitle.js";
 import { Button } from "../../components/ui/Button.jsx";
 import { Input } from "../../components/ui/Input.jsx";
 import { Footer } from "../../components/layout/Footer.jsx";
