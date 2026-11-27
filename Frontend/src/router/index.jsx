@@ -10,6 +10,12 @@ const LoginPage = lazy(() =>
 const RegisterPage = lazy(() =>
     import("../pages/auth/RegisterPage.jsx").then((m) => ({ default: m.RegisterPage || m.default }))
 );
+const ForgotPasswordPage = lazy(() =>
+    import("../pages/auth/ForgotPasswordPage.jsx").then((m) => ({ default: m.ForgotPasswordPage || m.default }))
+);
+const ResetPasswordPage = lazy(() =>
+    import("../pages/auth/ResetPasswordPage.jsx").then((m) => ({ default: m.ResetPasswordPage || m.default }))
+);
 const DashboardPage = lazy(() =>
     import("../pages/dashboard/DashboardPage.jsx").then((m) => ({ default: m.DashboardPage || m.default }))
 );
@@ -57,6 +63,24 @@ export const router = createBrowserRouter([
         element: (
             <Suspense fallback={<LoadingFallback />}>
                 <RegisterPage />
+            </Suspense>
+        ),
+    },
+    {
+        path: "/forgot-password",
+        errorElement: <RouteErrorBoundary />,
+        element: (
+            <Suspense fallback={<LoadingFallback />}>
+                <ForgotPasswordPage />
+            </Suspense>
+        ),
+    },
+    {
+        path: "/reset-password",
+        errorElement: <RouteErrorBoundary />,
+        element: (
+            <Suspense fallback={<LoadingFallback />}>
+                <ResetPasswordPage />
             </Suspense>
         ),
     },

@@ -29,6 +29,9 @@ public class User {
     @Column(unique = true, nullable = false, length = 150)
     private String email;
 
+    @Column(name = "phone_number", unique = true, length = 20)
+    private String phoneNumber;
+
     @Column(name = "password_hash")
     private String password;
 
@@ -42,9 +45,17 @@ public class User {
     @Builder.Default
     private boolean isEmailVerified = false;
 
+    @Column(name = "is_phone_verified", nullable = false)
+    @Builder.Default
+    private boolean isPhoneVerified = false;
+
     @Column(name = "is_premium", nullable = false)
     @Builder.Default
     private boolean isPremium = false;
+
+    @Column(name = "token_version", nullable = false)
+    @Builder.Default
+    private int tokenVersion = 0;
 
     @Column(name = "verification_code", length = 6)
     private String verificationCode;

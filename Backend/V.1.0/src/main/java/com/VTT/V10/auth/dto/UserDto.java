@@ -17,10 +17,14 @@ public class UserDto {
     private UUID id;
     private String username;
     private String email;
+    private String phoneNumber;
     private String avatarUrl;
 
     @JsonProperty("isEmailVerified")
     private boolean isEmailVerified;
+
+    @JsonProperty("isPhoneVerified")
+    private boolean isPhoneVerified;
 
     @JsonProperty("isPremium")
     private boolean isPremium;

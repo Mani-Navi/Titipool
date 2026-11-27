@@ -2,6 +2,9 @@ package com.VTT.V10.user;
 
 import com.VTT.V10.auth.AuthService;
 import com.VTT.V10.auth.JwtService;
+import com.VTT.V10.auth.OtpCode;
+import com.VTT.V10.auth.OtpSecurityService;
+import com.VTT.V10.auth.PhoneNumberUtils;
 import com.VTT.V10.auth.dto.AuthResponse;
 import com.VTT.V10.auth.dto.UserDto;
 import com.VTT.V10.mail.EmailService;
@@ -19,6 +22,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.security.SecureRandom;
 import java.time.LocalDateTime;
+import java.util.Map;
 import java.util.Optional;
 
 @Slf4j
@@ -26,11 +30,15 @@ import java.util.Optional;
 @RequiredArgsConstructor
 public class UserService {
 
+    private static final String PHONE_CHANGE_TICKET_PURPOSE = "PHONE_CHANGE_AUTH";
+    private static final long PHONE_CHANGE_TICKET_EXPIRY_MS = 5 * 60 * 1000L; // 5 minutes
+
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final RoomMemberRepository roomMemberRepository;
     private final JwtService jwtService;
     private final EmailService emailService;
+    private final OtpSecurityService otpSecurityService;
 
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
@@ -63,10 +71,6 @@ public class UserService {
         return toDto(user);
     }
 
-    /**
-     * Supports both initial password provisioning for OAuth-only users (no currentPassword needed)
-     * and standard password rotation for users who already have a password.
-     */
     @Transactional
     public UserDto changePassword(String userEmail, ChangePasswordRequest request) {
         User user = getByEmail(userEmail);
@@ -82,6 +86,7 @@ public class UserService {
         }
 
         user.setPassword(passwordEncoder.encode(request.getNewPassword()));
+        user.setTokenVersion(user.getTokenVersion() + 1);
         user = userRepository.save(user);
         return toDto(user);
     }
@@ -102,6 +107,8 @@ public class UserService {
         }
 
         String targetEmail = request.getNewEmail().trim().toLowerCase();
+        AuthService.validateRealEmail(targetEmail);
+
         if (targetEmail.equalsIgnoreCase(user.getEmail())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "ایمیل جدید با ایمیل فعلی یکسان است");
         }
@@ -128,6 +135,159 @@ public class UserService {
                 .build();
     }
 
+    // ==================== ۱. تایید اولیه شماره موبایل (برای کاربران بدون شماره) ====================
+
+    @Transactional
+    public Map<String, Object> sendInitialPhoneVerificationOtp(String userEmail, String rawPhone, String clientIp) {
+        User user = getByEmail(userEmail);
+        if (user.isPhoneVerified() && user.getPhoneNumber() != null && !user.getPhoneNumber().isBlank()) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "شماره موبایل شما قبلاً تایید شده است. برای تغییر شماره از بخش تغییر شماره استفاده کنید"
+            );
+        }
+
+        String e164Phone = PhoneNumberUtils.normalizeIranMobile(rawPhone);
+        Optional<User> existing = userRepository.findByPhoneNumber(e164Phone);
+        if (existing.isPresent() && !existing.get().getId().equals(user.getId())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "این شماره موبایل قبلاً روی حساب دیگری ثبت شده است");
+        }
+
+        otpSecurityService.issueAndSendOtp(e164Phone, OtpCode.OtpPurpose.VERIFY_PHONE, user, clientIp);
+
+        return Map.of(
+                "message", "کد تایید ۶ رقمی به شماره موبایل شما ارسال شد",
+                "maskedPhone", PhoneNumberUtils.maskPhone(e164Phone),
+                "cooldownSeconds", OtpSecurityService.OTP_COOLDOWN_SECONDS
+        );
+    }
+
+    @Transactional
+    public UserDto verifyInitialPhoneOtp(String userEmail, String rawPhone, String code) {
+        User user = getByEmail(userEmail);
+        String e164Phone = PhoneNumberUtils.normalizeIranMobile(rawPhone);
+
+        Optional<User> existing = userRepository.findByPhoneNumber(e164Phone);
+        if (existing.isPresent() && !existing.get().getId().equals(user.getId())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "این شماره موبایل قبلاً روی حساب دیگری ثبت شده است");
+        }
+
+        otpSecurityService.verifyAndConsumeOtp(e164Phone, OtpCode.OtpPurpose.VERIFY_PHONE, code);
+
+        user.setPhoneNumber(e164Phone);
+        user.setPhoneVerified(true);
+        user = userRepository.save(user);
+
+        log.info("Phone number verified for user {}: {}", user.getId(), PhoneNumberUtils.maskPhone(e164Phone));
+        return toDto(user);
+    }
+
+    // ==================== ۲. تغییر ۲ مرحله‌ای و امن شماره موبایل ====================
+
+    /**
+     * Step 1-A: Sends OTP to the user's CURRENT verified phone number to prove ownership.
+     */
+    @Transactional
+    public Map<String, Object> sendOldPhoneChangeOtp(String userEmail, String clientIp) {
+        User user = getByEmail(userEmail);
+        if (!user.isPhoneVerified() || user.getPhoneNumber() == null || user.getPhoneNumber().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "ابتدا باید یک شماره موبایل روی حساب خود ثبت و تایید کنید");
+        }
+
+        otpSecurityService.issueAndSendOtp(user.getPhoneNumber(), OtpCode.OtpPurpose.CHANGE_PHONE_OLD, user, clientIp);
+
+        return Map.of(
+                "message", "کد تایید ۶ رقمی به شماره فعلی شما ارسال شد",
+                "maskedPhone", PhoneNumberUtils.maskPhone(user.getPhoneNumber()),
+                "cooldownSeconds", OtpSecurityService.OTP_COOLDOWN_SECONDS
+        );
+    }
+
+    /**
+     * Step 1-B: Verifies OTP on current phone and issues a 5-minute signed ticket allowing new phone entry.
+     */
+    @Transactional
+    public Map<String, Object> verifyOldPhoneChangeOtp(String userEmail, String code) {
+        User user = getByEmail(userEmail);
+        if (!user.isPhoneVerified() || user.getPhoneNumber() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "شماره فعلی معتبری یافت نشد");
+        }
+
+        otpSecurityService.verifyAndConsumeOtp(user.getPhoneNumber(), OtpCode.OtpPurpose.CHANGE_PHONE_OLD, code);
+
+        String changeTicket = jwtService.generatePurposeTicket(
+                user.getId().toString(),
+                PHONE_CHANGE_TICKET_PURPOSE,
+                PHONE_CHANGE_TICKET_EXPIRY_MS
+        );
+
+        return Map.of(
+                "phoneChangeTicket", changeTicket,
+                "message", "شماره فعلی تایید شد. اکنون شماره موبایل جدید را وارد کنید"
+        );
+    }
+
+    /**
+     * Step 2-A: Validates change ticket and sends OTP to the NEW phone number.
+     */
+    @Transactional
+    public Map<String, Object> sendNewPhoneChangeOtp(String userEmail, String phoneChangeTicket, String rawNewPhone, String clientIp) {
+        User user = getByEmail(userEmail);
+        validatePhoneChangeTicket(phoneChangeTicket, user);
+
+        String newE164 = PhoneNumberUtils.normalizeIranMobile(rawNewPhone);
+        if (newE164.equals(user.getPhoneNumber())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "شماره جدید با شماره فعلی یکسان است");
+        }
+
+        if (userRepository.existsByPhoneNumber(newE164)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "این شماره موبایل قبلاً روی حساب دیگری ثبت شده است");
+        }
+
+        otpSecurityService.issueAndSendOtp(newE164, OtpCode.OtpPurpose.CHANGE_PHONE_NEW, user, clientIp);
+
+        return Map.of(
+                "message", "کد تایید ۶ رقمی به شماره موبایل جدید ارسال شد",
+                "maskedPhone", PhoneNumberUtils.maskPhone(newE164),
+                "cooldownSeconds", OtpSecurityService.OTP_COOLDOWN_SECONDS
+        );
+    }
+
+    /**
+     * Step 2-B: Validates change ticket + new phone OTP and permanently updates the user's phone number.
+     */
+    @Transactional
+    public UserDto verifyNewPhoneChangeOtp(String userEmail, String phoneChangeTicket, String rawNewPhone, String code) {
+        User user = getByEmail(userEmail);
+        validatePhoneChangeTicket(phoneChangeTicket, user);
+
+        String newE164 = PhoneNumberUtils.normalizeIranMobile(rawNewPhone);
+        if (userRepository.existsByPhoneNumber(newE164)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "این شماره موبایل قبلاً روی حساب دیگری ثبت شده است");
+        }
+
+        otpSecurityService.verifyAndConsumeOtp(newE164, OtpCode.OtpPurpose.CHANGE_PHONE_NEW, code);
+
+        user.setPhoneNumber(newE164);
+        user.setPhoneVerified(true);
+        user = userRepository.save(user);
+
+        log.info("Phone number changed successfully for user {} to {}", user.getId(), PhoneNumberUtils.maskPhone(newE164));
+        return toDto(user);
+    }
+
+    private void validatePhoneChangeTicket(String ticket, User user) {
+        String subjectUserId = jwtService.validatePurposeTicket(ticket, PHONE_CHANGE_TICKET_PURPOSE);
+        if (subjectUserId == null || !subjectUserId.equals(user.getId().toString())) {
+            throw new ResponseStatusException(
+                    HttpStatus.UNAUTHORIZED,
+                    "مهلت تایید مرحله اول تمام شده است. لطفاً مجدداً کد تایید شماره فعلی را دریافت کنید"
+            );
+        }
+    }
+
+    // ==================== متدهای قدیمی تایید ایمیل (حفظ سازگاری) ====================
+
     @Transactional
     public void sendVerificationCode(String userEmail) {
         User user = getByEmail(userEmail);
@@ -144,7 +304,6 @@ public class UserService {
         user.setVerificationExpiry(LocalDateTime.now().plusMinutes(2));
         userRepository.save(user);
 
-        log.info("Dispatching OTP verification code for user: {}", user.getId());
         emailService.sendOtpCode(user.getEmail(), code);
     }
 
@@ -157,7 +316,7 @@ public class UserService {
         }
 
         if (LocalDateTime.now().isAfter(user.getVerificationExpiry())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "کد تایید منقضی شده است. لطفاً کد جدید دریافت کنید");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "کد تایید منقضی شده است");
         }
 
         if (!user.getVerificationCode().equals(code.trim())) {
@@ -183,13 +342,16 @@ public class UserService {
 
     private UserDto toDto(User user) {
         long rooms = roomMemberRepository.countByUserId(user.getId());
+        String publicEmail = PhoneNumberUtils.isInternalPhoneEmail(user.getEmail()) ? null : user.getEmail();
 
         return UserDto.builder()
                 .id(user.getId())
                 .username(user.getUsername())
-                .email(user.getEmail())
+                .email(publicEmail)
+                .phoneNumber(user.getPhoneNumber())
                 .avatarUrl(user.getAvatarUrl())
                 .isEmailVerified(user.isEmailVerified())
+                .isPhoneVerified(user.isPhoneVerified())
                 .isPremium(user.isPremium())
                 .hasPassword(AuthService.hasUsablePassword(user))
                 .hasGoogle(user.getGoogleId() != null && !user.getGoogleId().isBlank())

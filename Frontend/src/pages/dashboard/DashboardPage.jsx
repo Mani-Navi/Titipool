@@ -9,6 +9,7 @@ import { JoinRoomModal } from "../../components/dashboard/JoinRoomModal";
 import { DeleteRoomModal } from "../../components/dashboard/DeleteRoomModal";
 import { EditRoomModal } from "../../components/dashboard/EditRoomModal";
 import { LeaveRoomModal } from "../../components/dashboard/LeaveRoomModal";
+import { PhoneVerifyGateModal } from "../../components/dashboard/PhoneVerifyGateModal";
 import { EmptyRooms } from "../../components/dashboard/EmptyRooms";
 import { RpgAvatar } from "../../components/profile/RpgAvatar";
 import { Button } from "../../components/ui/Button.jsx";
@@ -25,6 +26,7 @@ import {
   Search,
   Crown,
   Swords,
+  Smartphone,
 } from "lucide-react";
 
 export const DashboardPage = () => {
@@ -43,6 +45,22 @@ export const DashboardPage = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [toastError, setToastError] = useState("");
   const [prefilledJoinCode, setPrefilledJoinCode] = useState("");
+
+  const isPhoneVerified = Boolean(user?.isPhoneVerified && user?.phoneNumber);
+  const [isPhoneGateOpen, setIsPhoneGateOpen] = useState(false);
+  const [pendingAction, setPendingAction] = useState(null);
+
+  const runWithVerifiedPhone = useCallback(
+      (actionFn) => {
+        if (isPhoneVerified) {
+          actionFn();
+        } else {
+          setPendingAction(() => actionFn);
+          setIsPhoneGateOpen(true);
+        }
+      },
+      [isPhoneVerified]
+  );
 
   useEffect(() => {
     const urlJoin = searchParams.get("join");
@@ -238,7 +256,7 @@ export const DashboardPage = () => {
                 type="button"
                 variant="secondary"
                 size="sm"
-                onClick={() => setIsJoinOpen(true)}
+                onClick={() => runWithVerifiedPhone(() => setIsJoinOpen(true))}
                 className="hidden sm:flex text-xs gap-1.5 active:scale-[0.97] transition-all duration-150 h-9"
                 title="میانبر: کلید J"
                 aria-label="ورود به اتاق با کد دعوت (کلید J)"
@@ -252,7 +270,7 @@ export const DashboardPage = () => {
                 type="button"
                 variant="amber"
                 size="sm"
-                onClick={() => setIsCreateOpen(true)}
+                onClick={() => runWithVerifiedPhone(() => setIsCreateOpen(true))}
                 className="hidden sm:flex text-xs font-bold gap-1.5 shadow-md shadow-amber-500/10 hover:shadow-lg hover:shadow-amber-500/20 active:scale-[0.97] transition-all duration-150 h-9"
                 title="میانبر: کلید N"
                 aria-label="ایجاد اتاق ماجرای جدید (کلید N)"
@@ -286,6 +304,25 @@ export const DashboardPage = () => {
 
         {/* محتوای اصلی داشبورد */}
         <main className="flex-1 max-w-6xl w-full mx-auto p-3.5 sm:p-6 md:p-8 space-y-6 sm:space-y-8 animate-fade-in-up" role="main">
+          {!isPhoneVerified && (
+              <div className="p-3.5 sm:p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
+                <div className="flex items-center gap-2.5 text-amber-200">
+                  <Smartphone className="w-5 h-5 text-amber-400 shrink-0" />
+                  <span>
+                  برای <strong>ساخت اتاق جدید</strong> یا <strong>ورود به میزهای بازی</strong>، ابتدا شماره موبایل خود را تایید کنید.
+                </span>
+                </div>
+                <Button
+                    size="sm"
+                    variant="amber"
+                    onClick={() => setIsPhoneGateOpen(true)}
+                    className="font-bold text-xs shrink-0 h-9"
+                >
+                  تایید شماره موبایل
+                </Button>
+              </div>
+          )}
+
           {rooms.length > 0 && (
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-zinc-950/70 border border-zinc-800/80 p-3 rounded-2xl backdrop-blur-md">
                 <div className="relative w-full sm:w-80">
@@ -428,7 +465,7 @@ export const DashboardPage = () => {
         <div className="sm:hidden fixed bottom-0 inset-x-0 z-40 bg-zinc-950/92 backdrop-blur-xl border-t border-zinc-800/90 px-3.5 py-2.5 pb-[max(0.65rem,env(safe-area-inset-bottom))] shadow-[0_-10px_30px_rgba(0,0,0,0.6)] flex items-center gap-2.5">
           <button
               type="button"
-              onClick={() => setIsJoinOpen(true)}
+              onClick={() => runWithVerifiedPhone(() => setIsJoinOpen(true))}
               className="flex-1 min-h-[44px] px-3 rounded-2xl bg-zinc-900 border border-zinc-700/80 text-amber-400 shadow-sm flex items-center justify-center gap-1.5 active:scale-95 transition-all duration-150 cursor-pointer font-bold text-xs"
               aria-label="ورود به اتاق با کد دعوت"
           >
@@ -438,7 +475,7 @@ export const DashboardPage = () => {
 
           <button
               type="button"
-              onClick={() => setIsCreateOpen(true)}
+              onClick={() => runWithVerifiedPhone(() => setIsCreateOpen(true))}
               className="flex-[1.35] min-h-[44px] px-4 rounded-2xl bg-amber-500 text-zinc-950 font-black text-xs shadow-lg shadow-amber-500/20 flex items-center justify-center gap-1.5 active:scale-95 transition-all duration-150 border border-amber-400 cursor-pointer"
               aria-label="ایجاد اتاق ماجرای جدید"
           >
@@ -479,6 +516,20 @@ export const DashboardPage = () => {
             onConfirm={handleConfirmLeave}
             room={roomToLeave}
             isLoading={isActionLoading}
+        />
+        <PhoneVerifyGateModal
+            isOpen={isPhoneGateOpen}
+            onClose={() => {
+              setIsPhoneGateOpen(false);
+              setPendingAction(null);
+            }}
+            onVerified={() => {
+              if (pendingAction) {
+                const fn = pendingAction;
+                setPendingAction(null);
+                fn();
+              }
+            }}
         />
       </div>
   );

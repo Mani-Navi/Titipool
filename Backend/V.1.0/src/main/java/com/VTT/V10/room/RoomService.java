@@ -25,8 +25,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 /**
- * Core business service managing game rooms, lifecycle transitions, memberships, and real-time events.
- * Engineered with O(1) in-memory fast-paths and debounced activity writes for high concurrency.
+ * Core business service managing game rooms, lifecycle transitions, memberships,
+ * phone verification gating, and real-time events.
  */
 @Slf4j
 @Service
@@ -51,16 +51,21 @@ public class RoomService {
     private final CacheManager cacheManager;
 
     private static final int GM_INACTIVITY_TIMEOUT_MINUTES = 15;
-    private static final long ACTIVITY_WRITE_THROTTLE_MS = 60_000L; // Max 1 DB touch per 60s per room
+    private static final long ACTIVITY_WRITE_THROTTLE_MS = 60_000L;
 
-    // In-memory write-behind debounce map: RoomId -> Last Epoch MS touched
     private final ConcurrentHashMap<UUID, Long> roomLastTouchMap = new ConcurrentHashMap<>();
 
     public record MemberAuthContext(UUID memberId, boolean isHostOrAdmin) {}
 
-    /**
-     * Scheduled job running every 30 seconds to automatically deactivate rooms where the GM has been offline beyond timeout.
-     */
+    private void requireVerifiedPhone(User user) {
+        if (user == null || !user.isPhoneVerified() || user.getPhoneNumber() == null || user.getPhoneNumber().isBlank()) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "PHONE_VERIFICATION_REQUIRED: برای ساخت یا ورود به اتاق بازی، ابتدا باید شماره موبایل خود را تایید کنید"
+            );
+        }
+    }
+
     @Scheduled(fixedRate = 30000)
     @Transactional
     public void autoDeactivateInactiveRooms() {
@@ -111,10 +116,6 @@ public class RoomService {
                 roomRepository.findById(roomId).filter(r -> r.getOwner() != null && r.getOwner().getId().equals(userId)).isPresent();
     }
 
-    /**
-     * Verifies whether a user email belongs to the room using an O(1) in-memory fast-path
-     * followed by Caffeine cache before querying PostgreSQL.
-     */
     @Transactional(readOnly = true)
     public boolean isMember(UUID roomId, String email) {
         if (roomId == null || email == null) return false;
@@ -124,9 +125,6 @@ public class RoomService {
         return resolveMemberAuthContext(roomId, email) != null;
     }
 
-    /**
-     * Verifies whether the user is the room host/owner or holds GM/ADMIN role, backed by Caffeine cache.
-     */
     @Transactional(readOnly = true)
     public boolean isHostOrAdmin(UUID roomId, String email) {
         if (roomId == null || email == null) return false;
@@ -134,10 +132,6 @@ public class RoomService {
         return ctx != null && ctx.isHostOrAdmin();
     }
 
-    /**
-     * High-speed permission check utilizing cached MemberAuthContext and cached PermissionResponse.
-     * Zero database queries on cache hit during real-time drawing/fog/token WebSocket streams.
-     */
     @Transactional(readOnly = true)
     public boolean hasPermission(UUID roomId, String email, String action) {
         if (roomId == null || email == null || action == null) return false;
@@ -323,6 +317,8 @@ public class RoomService {
         User user = userRepository.findByEmail(userEmail)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "کاربر یافت نشد"));
 
+        requireVerifiedPhone(user);
+
         RoomMember member = memberRepository.findByRoomIdAndUserId(roomId, user.getId())
                 .orElse(null);
 
@@ -359,6 +355,8 @@ public class RoomService {
     public RoomResponse createRoom(CreateRoomRequest request, String userEmail) {
         User owner = userRepository.findByEmail(userEmail)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "کاربر یافت نشد"));
+
+        requireVerifiedPhone(owner);
 
         if (roomRepository.existsByOwnerIdAndNameIgnoreCase(owner.getId(), request.getName().trim())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "شما قبلاً اتاقی با همین نام ایجاد کرده‌اید");
@@ -486,6 +484,8 @@ public class RoomService {
         User user = userRepository.findByEmail(userEmail)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "کاربر یافت نشد"));
 
+        requireVerifiedPhone(user);
+
         boolean isOwner = room.getOwner().getId().equals(user.getId());
 
         if (!isOwner && Boolean.FALSE.equals(room.getIsActive())) {
@@ -611,7 +611,7 @@ public class RoomService {
 
                     return RoomMemberResponse.builder()
                             .id(m.getId())
-                            .userId(m.getUser().getId())
+                            .userId(uId)
                             .username(m.getUser().getUsername())
                             .email(m.getUser().getEmail())
                             .avatarUrl(m.getUser().getAvatarUrl())
@@ -619,8 +619,8 @@ public class RoomService {
                             .roleTitle(roleTitle)
                             .isOwner(isOwner)
                             .isMuted(Boolean.TRUE.equals(m.getIsMuted()))
-                            .isBanned(false)
-                            .isOnline(true)
+                            .isBanned(Boolean.TRUE.equals(m.getIsBanned()))
+                            .isOnline(isOnline)
                             .permissions(permResp)
                             .build();
                 })
@@ -802,7 +802,6 @@ public class RoomService {
                 .userId(target.getUser().getId())
                 .username(target.getUser().getUsername())
                 .avatarUrl(target.getUser().getAvatarUrl())
-
                 .role((target.getRole() == RoomMember.Role.ADMIN || target.getRole() == RoomMember.Role.GM) ? "GM" : "Player")
                 .roleTitle(target.getRoleTitle())
                 .isMuted(nextMuted)
@@ -929,10 +928,6 @@ public class RoomService {
         roomRepository.delete(room);
     }
 
-    /**
-     * Debounced room activity updater. Touches PostgreSQL at most once every 60 seconds per room,
-     * eliminating hundreds of redundant UPDATE queries per second during active WebSocket streaming.
-     */
     @Transactional
     public void updateLastActive(UUID roomId, String username) {
         if (roomId == null) return;
