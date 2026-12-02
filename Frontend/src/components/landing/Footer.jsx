@@ -21,7 +21,7 @@ export const Footer = memo(() => {
                         </p>
                     </div>
 
-                    <div className="flex flex-wrap gap-12 sm:gap-16 text-xs">
+                    <div className="flex flex-wrap items-start gap-10 sm:gap-14 text-xs">
                         <div>
                             <h3 className="font-bold text-neutral-900 mb-3">پلتفرم</h3>
                             <ul className="space-y-2 text-neutral-600 font-medium">
@@ -86,6 +86,27 @@ export const Footer = memo(() => {
                                     پاسخگویی روزهای کاری
                                 </li>
                             </ul>
+                        </div>
+
+                        <div>
+                            <h3 className="font-bold text-neutral-900 mb-3">مجوزها</h3>
+                            <div className="inline-flex items-center justify-center rounded-xl border border-neutral-200/80 bg-neutral-50/70 p-2 hover:border-neutral-300 transition-colors">
+                                <a
+                                    referrerPolicy="origin"
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    href="https://trustseal.enamad.ir/?id=9048996&Code=8H5IdafKgrBWhRtz7ALlHkHpYS5cICHo"
+                                >
+                                    <img
+                                        referrerPolicy="origin"
+                                        src="https://trustseal.enamad.ir/logo.aspx?id=9048996&Code=8H5IdafKgrBWhRtz7ALlHkHpYS5cICHo"
+                                        alt="نماد اعتماد الکترونیکی"
+                                        style={{ cursor: 'pointer' }}
+                                        code="8H5IdafKgrBWhRtz7ALlHkHpYS5cICHo"
+                                        className="w-20 h-20 object-contain"
+                                    />
+                                </a>
+                            </div>
                         </div>
                     </div>
                 </div>
