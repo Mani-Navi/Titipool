@@ -94,7 +94,7 @@ export const Footer = memo(() => {
                                 <a
                                     referrerPolicy="origin"
                                     target="_blank"
-                                    rel="noreferrer"
+                                    rel="noopener"
                                     href="https://trustseal.enamad.ir/?id=9048996&Code=8H5IdafKgrBWhRtz7ALlHkHpYS5cICHo"
                                 >
                                     <img
