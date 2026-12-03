@@ -126,6 +126,12 @@ app:
 
 sms:
   provider: ${SMS_PROVIDER:mock}
+  melipayamak:
+    api-token: ${MELIPAYAMAK_API_TOKEN:}
+    username: ${MELIPAYAMAK_USERNAME:}
+    password: ${MELIPAYAMAK_PASSWORD:}
+    otp-body-id: ${MELIPAYAMAK_OTP_BODY_ID:0}
+    reset-body-id: ${MELIPAYAMAK_RESET_BODY_ID:0}
   smsir:
     api-key: ${SMSIR_API_KEY:}
     otp-template-id: ${SMSIR_OTP_TEMPLATE_ID:0}
